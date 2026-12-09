@@ -350,3 +350,7 @@ Checklist produksi:
 ## Lisensi
 
 Tidak ada lisensi khusus; gunakan untuk pembelajaran. Semua merek, konten, dan sumber stream milik pemiliknya masing-masing.
+
+## Auto-deploy (VPS)
+
+Setiap push ke branch `main` otomatis ditarik server setiap menit lewat cron `/usr/local/bin/skyystream-deploy.sh`: `git reset --hard origin/main`, `npm ci`, `npm run build`, lalu `pm2 restart skyystream`. Log ada di `/var/log/skyystream-deploy.log`.
