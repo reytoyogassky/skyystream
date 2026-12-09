@@ -22,7 +22,7 @@ export interface BrowseParams {
   genre?: string;
   country?: string;
   type?: "movie" | "tv" | "all";
-  source?: "idlix" | "ngefilm" | "all";
+  source?: "idlix" | "all";
 }
 
 export async function browseCatalog(params: BrowseParams = {}): Promise<BrowseResponse> {

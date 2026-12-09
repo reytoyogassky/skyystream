@@ -16,7 +16,7 @@ export interface MediaItem {
   isSeries?: boolean;
   numberOfSeasons?: number;
   overview?: string;
-  source?: "idlix" | "ngefilm";
+  source?: "idlix";
   logoPath?: string | null;
 }
 
@@ -79,21 +79,32 @@ export interface DetailMovie {
   logoPath?: string | null;
 }
 
+export interface TmdbCrew {
+  id: number;
+  name: string;
+  job: string;
+  department: string;
+  profile_path: string | null;
+}
+
 export interface DetailResponse {
   ok: boolean;
   movie: DetailMovie;
   videos: TmdbVideo[];
   languages: string[];
   certification: string;
-  _source?: "idlix" | "ngefilm";
+  _source?: "idlix";
   tmdb?: {
     tagline: string;
     voteAverage: number;
     voteCount: number;
     status: string;
     originalLanguage: string;
+    budget?: number;
+    revenue?: number;
     productionCompanies: { id: number; name: string; logo_path: string | null }[];
     cast: TmdbCast[];
+    crew?: TmdbCrew[];
     directors: TmdbCast[];
     videos: TmdbVideo[];
     similar: TmdbSimilar[];

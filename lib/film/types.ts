@@ -37,7 +37,7 @@ export interface MovieListItem {
   isSeries?: boolean;
   numberOfSeasons?: number;
   overview?: string;
-  source?: "idlix" | "ngefilm";
+  source?: "idlix";
   logoPath?: string | null;
 }
 

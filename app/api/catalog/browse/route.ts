@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { catalogBrowse, type ContentSource } from "@/lib/film/catalog";
+import { catalogBrowse } from "@/lib/film/catalog";
 
 export const dynamic = "force-dynamic";
 
@@ -16,9 +16,6 @@ export async function GET(req: NextRequest) {
     const typeParam = sp.get("type") ?? "all";
     const mediaType: "movie" | "tv" | "all" =
       typeParam === "movie" || typeParam === "tv" ? typeParam : "all";
-    const sourceParam = sp.get("source") ?? "all";
-    const source: ContentSource =
-      sourceParam === "idlix" || sourceParam === "ngefilm" ? sourceParam : "all";
 
     const result = await catalogBrowse({
       sort,
@@ -27,7 +24,6 @@ export async function GET(req: NextRequest) {
       genre,
       country,
       mediaType,
-      source,
     });
 
     return NextResponse.json(

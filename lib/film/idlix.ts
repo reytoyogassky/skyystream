@@ -45,7 +45,7 @@ export interface CatalogItem {
   productionCompanies?: { id?: number; name: string; logoPath?: string | null }[];
   networks?: { id?: number; name: string; logoPath?: string | null }[];
   voteCount?: number;
-  source?: "idlix" | "ngefilm";
+  source?: "idlix";
   tmdbLogoPath?: string | null;
   tmdbBackdropPath?: string | null;
   logoPath?: string | null;
@@ -537,7 +537,7 @@ async function getMovieStreamDirect(slug: string): Promise<ScraperResult> {
 
   // Try local catalog first (avoids Cloudflare challenge on detail API)
   const catalog = loadCatalog();
-  const catalogItem = catalog.items.find((it) => it.slug === slug && !it.isSeries && it.source !== "ngefilm");
+  const catalogItem = catalog.items.find((it) => it.slug === slug && !it.isSeries);
   let uuid: string | undefined;
   let title: string | undefined;
 
@@ -564,7 +564,7 @@ async function getTvStreamDirect(slug: string, episodeId?: string): Promise<Scra
   if (!episodeId) {
     // Try catalog first for first episode ID
     const catalog = loadCatalog();
-    const catalogItem = catalog.items.find((it) => it.slug === slug && it.isSeries && it.source !== "ngefilm");
+    const catalogItem = catalog.items.find((it) => it.slug === slug && it.isSeries);
     const firstSeason = catalogItem?.seasons?.find((s) => s.episodes?.length > 0);
     const firstEp = firstSeason?.episodes?.[0];
 
@@ -773,7 +773,7 @@ export async function idlixBrowseList(
   const hit = filteredBrowseCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.data;
 
-  let items = cat.items.filter((it) => it.source !== "ngefilm");
+  let items = cat.items;
 
   // Server-side filtering
   if (mediaType === "movie") {
@@ -972,7 +972,7 @@ export async function getIdlixTvEpisodes(idlixSlug: string): Promise<IdlixSeason
 
   // Try local catalog first
   const cat = loadCatalog();
-  const found = cat.items.find((it) => it.slug === idlixSlug && it.source !== "ngefilm");
+  const found = cat.items.find((it) => it.slug === idlixSlug);
   if (found && found.seasons && found.seasons.length > 0) {
     const result: IdlixSeason[] = found.seasons.map((s) => ({
       id: s.id,

@@ -56,6 +56,7 @@ interface VideoPlayerProps {
   subtitles?: PlayerSubtitle[];
   onBack?: () => void;
   onRetry?: () => void;
+  onError?: (message: string) => void;
   onEnded?: () => void;
   onNext?: () => void;
   serverLabel?: string;
@@ -78,6 +79,17 @@ function fmt(t: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
+/** Indonesian subtitle if the stream offers one. */
+function isIndonesian(lang?: string | null, label?: string | null): boolean {
+  const primary = (lang || "").toLowerCase().split(/[-_]/)[0];
+  return (
+    primary === "id" ||
+    primary === "ind" ||
+    primary === "in" ||
+    /indones/i.test(label || "")
+  );
+}
+
 export function VideoPlayer({
   kind,
   src,
@@ -89,6 +101,7 @@ export function VideoPlayer({
   subtitles = [],
   onBack,
   onRetry,
+  onError,
   onEnded,
   onNext,
   serverLabel,
@@ -99,6 +112,8 @@ export function VideoPlayer({
   const hlsRef = useRef<Hls | null>(null);
   const shakaRef = useRef<shaka.Player | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Label subtitle yang sedang dipilih ("" = nonaktif). */
+  const subLabelRef = useRef("");
 
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
@@ -138,6 +153,7 @@ export function VideoPlayer({
     const fail = (msg: string) => {
       if (disposed) return;
       setError(msg || "Stream tidak dapat diputar.");
+      onError?.(msg || "Stream tidak dapat diputar.");
     };
 
     if (kind === "hls") {
@@ -147,11 +163,30 @@ export function VideoPlayer({
           if (disposed) return;
           const HlsCtor = mod.default;
           if (HlsCtor.isSupported()) {
+            // IDLIX/majorplay master manifests contain child playlist and segment
+            // URLs without the signed `t` query, but the CDN rejects those with
+            // 401. Re-append the master's auth query to every child request.
+            const authQuery = (() => {
+              try {
+                const u = new URL(src, window.location.href);
+                return u.searchParams.get("t") ? u.search.replace(/^\?/, "") : "";
+              } catch {
+                return "";
+              }
+            })();
             const hls = new HlsCtor({
               enableWorker: true,
               lowLatencyMode: true,
               backBufferLength: 30,
               maxBufferLength: 40,
+              ...(authQuery
+                ? {
+                    xhrSetup: (xhr: XMLHttpRequest, url: string) => {
+                      if (url.includes("?")) return;
+                      xhr.open("GET", `${url}?${authQuery}`, true);
+                    },
+                  }
+                : {}),
             });
             hlsRef.current = hls;
             hls.loadSource(src);
@@ -283,6 +318,7 @@ export function VideoPlayer({
             },
           });
 
+          let indoPicked = false;
           const sync = () => {
             if (disposed) return;
             const abr = player.getConfiguration().abr.enabled;
@@ -304,6 +340,17 @@ export function VideoPlayer({
                 })),
             ];
             const textTracks = player.getTextTracks();
+            if (!indoPicked && !textTracks.some((t) => t.active)) {
+              const indo = textTracks.find((t) => isIndonesian(t.language, t.label));
+              if (indo) {
+                indoPicked = true;
+                try {
+                  player.selectTextTrack(indo);
+                } catch {
+                  /* ignore */
+                }
+              }
+            }
             const active = textTracks.find((t) => t.active);
             const textChoices: Choice[] = [
               { key: "off", label: "Nonaktif", active: !active },
@@ -433,14 +480,42 @@ export function VideoPlayer({
     const video = videoRef.current;
     if (!video || kind !== "hls") return;
     for (const el of Array.from(video.querySelectorAll("track"))) el.remove();
-    for (const sub of subtitles) {
+
+    const indo = subtitles.findIndex((s) => isIndonesian(s.lang, s.label));
+    const label = (i: number) => subtitles[i]?.label || subtitles[i]?.lang || "";
+    subLabelRef.current = indo >= 0 ? label(indo) : "";
+
+    /* Browser/hls.js kadang menyalakan beberapa track sekaligus -> teks dobel.
+       Paksa tepat satu track (atau nol) yang tampil. */
+    const applyModes = () => {
+      let shown = false;
+      for (const t of Array.from(video.textTracks)) {
+        if (t.kind !== "subtitles") continue;
+        const on =
+          !shown && Boolean(subLabelRef.current) && t.label === subLabelRef.current;
+        if (on) shown = true;
+        const mode = on ? "showing" : "disabled";
+        if (t.mode !== mode) t.mode = mode;
+      }
+    };
+
+    subtitles.forEach((sub, i) => {
       const tr = document.createElement("track");
       tr.kind = "subtitles";
       tr.label = sub.label || sub.lang;
       tr.srclang = sub.lang || "id";
       tr.src = `/api/subtitle?url=${encodeURIComponent(sub.url)}`;
+      tr.default = i === indo;
+      tr.addEventListener("load", applyModes);
+      tr.addEventListener("cuechange", applyModes);
       video.appendChild(tr);
-    }
+    });
+    applyModes();
+
+    video.textTracks.addEventListener("change", applyModes);
+    video.textTracks.addEventListener("addtrack", applyModes);
+    const timer = setInterval(applyModes, 1000);
+
     if (subtitles.length) {
       setSections((prev) => [
         ...prev.filter((s) => s.id === "quality"),
@@ -448,16 +523,22 @@ export function VideoPlayer({
           id: "text",
           title: "Subtitle",
           choices: [
-            { key: "off", label: "Nonaktif", active: true },
+            { key: "off", label: "Nonaktif", active: indo < 0 },
             ...subtitles.map((s, i) => ({
               key: `hls:${i}`,
               label: s.label || s.lang,
-              active: false,
+              active: i === indo,
             })),
           ],
         },
       ]);
     }
+
+    return () => {
+      clearInterval(timer);
+      video.textTracks.removeEventListener("change", applyModes);
+      video.textTracks.removeEventListener("addtrack", applyModes);
+    };
   }, [subtitles, kind]);
 
   /* ---------------- media events ---------------- */
@@ -571,14 +652,13 @@ export function VideoPlayer({
       else if (section === "text") {
         const v = videoRef.current;
         if (!v) return;
+        const idx = Number(key.replace("hls:", ""));
+        const label =
+          key === "off" ? "" : subtitles[idx]?.label || subtitles[idx]?.lang || "";
+        subLabelRef.current = label;
         for (const t of Array.from(v.textTracks)) {
           if (t.kind !== "subtitles") continue;
-          if (key === "off") {
-            t.mode = "disabled";
-          } else {
-            const idx = Number(key.replace("hls:", ""));
-            t.mode = t.label === (subtitles[idx]?.label || subtitles[idx]?.lang) ? "showing" : "disabled";
-          }
+          t.mode = label && t.label === label ? "showing" : "disabled";
         }
         setSections((prev) =>
           prev.map((s) =>
@@ -626,6 +706,23 @@ export function VideoPlayer({
         autoPlay
         poster={poster}
       />
+      <style>{`
+        video::cue {
+          color: #fff;
+          background: transparent;
+          background-color: transparent;
+          font-weight: 700;
+          line-height: 1.35;
+          -webkit-text-stroke: 1px rgba(0, 0, 0, 0.65);
+          text-shadow:
+            1px 1px 2px #000, -1px 1px 2px #000, 1px -1px 2px #000, -1px -1px 2px #000,
+            1px 0 2px #000, -1px 0 2px #000, 0 1px 2px #000, 0 -1px 2px #000,
+            0 3px 8px rgba(0, 0, 0, 0.85);
+        }
+        video::cue-region {
+          background: transparent;
+        }
+      `}</style>
 
       {/* loading & error */}
       {!ready && !error && (

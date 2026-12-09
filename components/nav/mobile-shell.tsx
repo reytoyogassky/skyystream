@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import {
   IconSearch,
@@ -33,36 +33,65 @@ const MENU = [
 
 export function MobileHeader({ overlay = false }: { overlay?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   return (
     <>
-      <header
-        className="sticky top-0 z-50 flex items-center gap-2 px-4 py-2.5"
-        style={{
-          background: overlay ? "transparent" : "rgba(5,7,15,0.82)",
-          backdropFilter: overlay ? "none" : "blur(12px)",
-          borderBottom: overlay ? "none" : "1px solid rgba(255,255,255,0.05)",
-        }}
-      >
-        <div className="mr-auto">
-          <Logo height={27} />
+      <header className="sticky top-0 z-50 px-3 pt-3 pb-2 pointer-events-none">
+        <div
+          className={`pointer-events-auto flex items-center gap-2 h-[56px] pl-4 pr-2 transition-all duration-300 ${
+            scrolled ? "-mx-3 -mt-3 rounded-none" : "rounded-[20px]"
+          }`}
+          style={{
+            background: scrolled
+              ? "rgba(8,10,18,0.9)"
+              : overlay
+                ? "rgba(10,12,22,0.4)"
+                : "rgba(10,12,22,0.68)",
+            border: scrolled ? "none" : "1px solid rgba(255,255,255,0.1)",
+            borderBottom: scrolled
+              ? "1px solid rgba(255,255,255,0.08)"
+              : undefined,
+            backdropFilter: "blur(20px) saturate(160%)",
+            WebkitBackdropFilter: "blur(20px) saturate(160%)",
+            boxShadow: scrolled
+              ? "0 16px 40px -24px rgba(0,0,0,0.9)"
+              : "0 14px 40px -18px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.07)",
+          }}
+        >
+          <div className="mr-auto">
+            <Logo height={25} />
+          </div>
+          <Link
+            href="/pencarian"
+            aria-label="Cari"
+            className="w-10 h-10 rounded-full flex items-center justify-center"
+            style={{
+              border: "1px solid rgba(255,255,255,.12)",
+              background: "rgba(255,255,255,.06)",
+            }}
+          >
+            <IconSearch className="w-5 h-5" />
+          </Link>
+          <button
+            onClick={() => setMenuOpen(true)}
+            aria-label="Buka menu"
+            className="w-10 h-10 rounded-full flex items-center justify-center"
+            style={{
+              border: "1px solid rgba(255,255,255,.12)",
+              background: "rgba(255,255,255,.06)",
+            }}
+          >
+            <IconMenu className="w-5 h-5" />
+          </button>
         </div>
-        <Link
-          href="/pencarian"
-          aria-label="Cari"
-          className="w-11 h-11 rounded-2xl flex items-center justify-center"
-          style={{ border: "1px solid rgba(255,255,255,.15)", background: "rgba(255,255,255,.05)" }}
-        >
-          <IconSearch className="w-5 h-5" />
-        </Link>
-        <button
-          onClick={() => setMenuOpen(true)}
-          aria-label="Buka menu"
-          className="w-11 h-11 rounded-2xl flex items-center justify-center"
-          style={{ border: "1px solid rgba(255,255,255,.15)", background: "rgba(255,255,255,.05)" }}
-        >
-          <IconMenu className="w-5 h-5" />
-        </button>
       </header>
       {menuOpen && <MobileMenu onClose={() => setMenuOpen(false)} />}
     </>
@@ -156,29 +185,39 @@ export function MobileBottomNav() {
   const pathname = usePathname();
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-50 flex lg:hidden"
+      className="fixed bottom-0 inset-x-0 z-50 lg:hidden px-3 pb-3 pointer-events-none"
       aria-label="Navigasi utama"
-      style={{
-        background: "rgba(16,19,31,.92)",
-        backdropFilter: "blur(22px)",
-        borderTop: "1px solid rgba(255,255,255,.1)",
-        padding: "8px 8px calc(8px + env(safe-area-inset-bottom,0px))",
-      }}
     >
-      {BOTTOM.map(({ href, label, Icon }) => {
-        const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-        return (
-          <Link
-            key={href}
-            href={href}
-            className="flex-1 flex flex-col items-center gap-1 justify-center min-h-[52px] text-[11px] font-medium"
-            style={{ color: active ? "#fff" : "#A0AEC0" }}
-          >
-            <Icon className="w-[22px] h-[22px]" />
-            {label}
-          </Link>
-        );
-      })}
+      <div
+        className="pointer-events-auto flex rounded-[20px]"
+        style={{
+          background: "rgba(16,19,31,.82)",
+          backdropFilter: "blur(22px) saturate(160%)",
+          WebkitBackdropFilter: "blur(22px) saturate(160%)",
+          border: "1px solid rgba(255,255,255,.1)",
+          boxShadow:
+            "0 -10px 40px -18px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.07)",
+          padding: "6px 6px calc(6px + env(safe-area-inset-bottom,0px))",
+        }}
+      >
+        {BOTTOM.map(({ href, label, Icon }) => {
+          const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className="flex-1 flex flex-col items-center gap-1 justify-center min-h-[50px] rounded-2xl text-[11px] font-medium transition"
+              style={{
+                color: active ? "#fff" : "#A0AEC0",
+                background: active ? "rgba(157,78,221,.18)" : "transparent",
+              }}
+            >
+              <Icon className="w-[21px] h-[21px]" />
+              {label}
+            </Link>
+          );
+        })}
+      </div>
     </nav>
   );
 }

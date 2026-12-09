@@ -10,15 +10,14 @@ import {
   type CatalogItem,
 } from "./idlix";
 import { idlixImage } from "./media";
-import { ngefilmBrowse, ngefilmDetail, ngefilmSearch, fullSizePoster } from "./ngefilm";
 import type { MovieDetail, MovieListItem } from "./types";
-import { getTmdbEnriched, enrichByTitle, searchTmdbLight, type TmdbEnriched, type TmdbCast, type TmdbCrew, type TmdbVideo, type TmdbSimilar } from "./tmdb";
+import { getTmdbEnriched, enrichByTitle, type TmdbEnriched, type TmdbCast, type TmdbCrew, type TmdbVideo, type TmdbSimilar } from "./tmdb";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export type ContentSource = "idlix" | "ngefilm" | "all";
+export type ContentSource = "idlix" | "all";
 
 export interface CatalogBrowseParams {
   sort: "popular" | "latest";
@@ -27,7 +26,6 @@ export interface CatalogBrowseParams {
   genre?: string;
   country?: string;
   mediaType?: "movie" | "tv" | "all";
-  source?: ContentSource;
 }
 
 export interface CatalogBrowseResult {
@@ -41,7 +39,6 @@ export interface CatalogSearchParams {
   query: string;
   page: number;
   mediaType?: "movie" | "tv" | "all";
-  source?: ContentSource;
 }
 
 export interface CatalogSearchResult {
@@ -75,7 +72,7 @@ export interface DetailPayload {
   videos: { name: string; key: string; site: string; type: string }[];
   languages: string[];
   certification: string;
-  _source?: "idlix" | "ngefilm";
+  _source?: "idlix";
   _pageUrl?: string;
   _episodes?: { number: string; title: string; url: string }[];
   // TMDB enrichment
@@ -101,50 +98,8 @@ export interface DetailPayload {
 }
 
 // ---------------------------------------------------------------------------
-// NgeFilm → MovieListItem (canonical mapping, single source of truth)
+// Browse item mapping
 // ---------------------------------------------------------------------------
-
-interface NgeFilmRawItem {
-  title: string;
-  url: string;
-  poster: string;
-  type: string;
-  rating: string;
-  quality: string;
-  info: string;
-}
-
-export function ngefilmItemToMovieListItem(item: NgeFilmRawItem): MovieListItem {
-  const slug = (item.url || "").split("/").filter(Boolean).pop() || "";
-  const isSeries = item.type === "series";
-
-  // Strip trailing "(YYYY)" from title, extract year for releaseDate
-  let title = item.title || slug.replace(/-/g, " ");
-  let year = "";
-  const yearMatch = title.match(/\((\d{4})\)\s*$/);
-  if (yearMatch) {
-    year = yearMatch[1];
-    title = title.replace(/\s*\(\d{4}\)\s*$/, "").trim();
-  }
-
-  const poster = fullSizePoster(item.poster);
-  return {
-    id: item.url,
-    title,
-    slug,
-    posterPath: poster,
-    backdropPath: poster,
-    releaseDate: item.info || year || "",
-    voteAverage: String(parseFloat(item.rating) || 0),
-    quality: item.quality || "",
-    country: "ID",
-    runtime: 0,
-    genres: [],
-    hasVideo: true,
-    isSeries,
-    source: "ngefilm",
-  };
-}
 
 function idlixBrowseItemToMovieListItem(item: IdlixBrowseItem): MovieListItem {
   return {
@@ -180,114 +135,26 @@ export async function catalogBrowse(params: CatalogBrowseParams): Promise<Catalo
     genre,
     country,
     mediaType = "all",
-    source = "all",
   } = params;
 
   const sources: ContentSource[] = [];
-  let idlixItems: MovieListItem[] = [];
-  let ngefilmItems: MovieListItem[] = [];
-  let idlixTotal = 0;
+  let items: MovieListItem[] = [];
+  let total = 0;
 
-  // Fetch IDLIX
-  if (source === "idlix" || source === "all") {
-    try {
-      const filters: BrowseFilters = { genre, country, mediaType };
-      const result = await idlixBrowseList(sort, page, limit, filters);
-      idlixItems = result.items.map(idlixBrowseItemToMovieListItem);
-      idlixTotal = result.total;
-      sources.push("idlix");
-    } catch {
-      // IDLIX failure is non-fatal when NgeFilm is also available
-    }
+  try {
+    const filters: BrowseFilters = { genre, country, mediaType };
+    const result = await idlixBrowseList(sort, page, limit, filters);
+    items = result.items.map(idlixBrowseItemToMovieListItem);
+    total = result.total;
+    sources.push("idlix");
+  } catch {
+    // Return an empty page instead of failing the whole request.
   }
 
-  // Fetch NgeFilm — NgeFilm is ALL Indonesian content.
-  // When country=ID, always include NgeFilm (even with genre filter).
-  // When no country filter, also include NgeFilm.
-  const ngefilmApplicable =
-    (source === "ngefilm" || source === "all") &&
-    (!country || country === "ID");
-
-  if (ngefilmApplicable) {
-    try {
-      const ngefilmType =
-        mediaType === "movie" ? "film" : mediaType === "tv" ? "series" : "all";
-      const rawItems = await ngefilmBrowse(page, ngefilmType);
-      const filtered = rawItems.map(ngefilmItemToMovieListItem);
-      // Apply genre filter client-side (NgeFilm has no genre from listing)
-      // Skip genre filter for NgeFilm — TMDB enrichment adds genres later
-      sources.push("ngefilm");
-      ngefilmItems = filtered;
-    } catch {
-      // NgeFilm failure is non-fatal
-    }
-  }
-
-  // Enrich NgeFilm items with TMDB data (poster, rating, genres) — parallel, limited concurrency
-  if (ngefilmItems.length > 0) {
-    const CONCURRENCY = 5;
-    for (let i = 0; i < ngefilmItems.length; i += CONCURRENCY) {
-      const batch = ngefilmItems.slice(i, i + CONCURRENCY);
-      await Promise.allSettled(
-        batch.map(async (item) => {
-          const year = item.releaseDate?.slice(0, 4) || undefined;
-          const tmdbType = item.isSeries ? "tv" : "movie";
-          const tmdb = await searchTmdbLight(item.title, year, tmdbType);
-          if (tmdb) {
-            if (tmdb.posterPath) {
-              item.posterPath = `https://image.tmdb.org/t/p/w342${tmdb.posterPath}`;
-              item.backdropPath = `https://image.tmdb.org/t/p/w780${tmdb.backdropPath || tmdb.posterPath}`;
-            }
-            if (tmdb.voteAverage > 0) item.voteAverage = tmdb.voteAverage.toFixed(1);
-            if (tmdb.genres.length > 0) item.genres = tmdb.genres.map(g => ({ id: g, name: g }));
-          }
-        })
-      );
-    }
-
-    // Apply genre filter AFTER enrichment (NgeFilm gets genres from TMDB)
-    if (genre) {
-      const g = genre.toLowerCase();
-      ngefilmItems = ngefilmItems.filter((item) =>
-        item.genres.some((itemG) => {
-          const slug = itemG.name.toLowerCase().replace(/\s+/g, "-");
-          return slug === g || itemG.name.toLowerCase() === g;
-        })
-      );
-    }
-  }
-
-  // Merge: when country=ID, NgeFilm first (primary Indonesian source), then IDLIX
-  const seen = new Set<string>();
-  const merged: MovieListItem[] = [];
-  const ngefilmFirst = country === "ID";
-  const ordered = ngefilmFirst ? [...ngefilmItems, ...idlixItems] : [...idlixItems, ...ngefilmItems];
-
-  for (const item of ordered) {
-    if (seen.has(item.slug)) continue;
-    seen.add(item.slug);
-    merged.push(item);
-  }
-
-  // Pagination: use IDLIX total if available, otherwise estimate from NgeFilm
-  let total = idlixTotal || 0;
-  if (ngefilmItems.length > 0) {
-    // NgeFilm doesn't report total count.
-    // If current page returned items, assume more exist (NgeFilm has hundreds of titles).
-    // If items < limit, that means NgeFilm has fewer items per page than our limit —
-    // still allow Load More to try next page (it might have more).
-    if (ngefilmItems.length >= limit) {
-      total = Math.max(total, (page + 1) * limit);
-    } else {
-      // Got fewer than limit — might be the last page OR NgeFilm just has smaller pages.
-      // Allow one more page attempt; if page+1 returns empty, frontend will stop.
-      total = Math.max(total, (page + 1) * ngefilmItems.length);
-    }
-  }
-  if (!total) total = merged.length;
+  if (!total) total = items.length;
   const totalPages = Math.max(2, Math.ceil(total / limit));
 
-  return { items: merged, total, totalPages, sources };
+  return { items, total, totalPages, sources };
 }
 
 // ---------------------------------------------------------------------------
@@ -295,35 +162,16 @@ export async function catalogBrowse(params: CatalogBrowseParams): Promise<Catalo
 // ---------------------------------------------------------------------------
 
 export async function catalogSearch(params: CatalogSearchParams): Promise<CatalogSearchResult> {
-  const { query, page, mediaType = "all", source = "all" } = params;
+  const { query, page, mediaType = "all" } = params;
 
   if (!query.trim()) return { items: [], total: 0 };
 
   const results: MovieListItem[] = [];
 
-  if (source === "idlix" || source === "all") {
-    try {
-      const idlixResults = await idlixSearch(query.trim(), page, mediaType);
-      results.push(...idlixResults.map(idlixBrowseItemToMovieListItem));
-    } catch {}
-  }
-
-  if (source === "ngefilm" || source === "all") {
-    try {
-      const ngefilmResults = await ngefilmSearch(query.trim());
-      const mapped = ngefilmResults
-        .filter(i => {
-          const url = (i.url || "").toLowerCase();
-          if (mediaType === "movie" && i.type !== "film") return false;
-          if (mediaType === "tv" && i.type !== "series") return false;
-          if (url.includes("/tv/") || url.includes("country/indonesia") || url.includes("negara/indonesia")) return true;
-          if (i.info && /indonesia|indo|id/i.test(i.info)) return true;
-          return true;
-        })
-        .map(ngefilmItemToMovieListItem);
-      results.push(...mapped);
-    } catch {}
-  }
+  try {
+    const idlixResults = await idlixSearch(query.trim(), page, mediaType);
+    results.push(...idlixResults.map(idlixBrowseItemToMovieListItem));
+  } catch {}
 
   const queryLower = query.trim().toLowerCase();
   const sorted = results.sort((a, b) => {
@@ -353,69 +201,8 @@ export async function catalogSearch(params: CatalogSearchParams): Promise<Catalo
 }
 
 // ---------------------------------------------------------------------------
-// catalogDetail - IDLIX first, NgeFilm fallback
+// catalogDetail - IDLIX
 // ---------------------------------------------------------------------------
-
-const NGEFILM_BASE = "https://new39.ngefilm.site";
-
-function ngefilmMetaToMovieDetail(
-  meta: Record<string, string>,
-  slug: string
-): MovieDetail {
-  const isSeries =
-    meta.title?.toLowerCase().includes("series") ||
-    meta.title?.toLowerCase().includes("episode") ||
-    false;
-
-  // Strip trailing "(YYYY)" from title, extract year
-  let title = meta.title || "";
-  const yearMatch = title.match(/\((\d{4})\)\s*$/);
-  if (yearMatch) {
-    title = title.replace(/\s*\(\d{4}\)\s*$/, "").trim();
-  }
-  const year =
-    meta.year ||
-    meta.release?.match(/\d{4}/)?.[0] ||
-    yearMatch?.[1] ||
-    "";
-
-  const poster = fullSizePoster(meta.poster || "");
-  const runtimeMinutes = parseInt(meta.runtime || "", 10) || 0;
-  const cast = (meta.cast || "")
-    .split(/[,;\n]/)
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .map((name, i) => ({
-      id: `ngefilm-cast-${i}`,
-      name,
-      character: "",
-      profilePath: null,
-    }));
-
-  return {
-    id: slug,
-    slug,
-    title,
-    posterPath: poster,
-    // NgeFilm has no dedicated backdrop; the full poster is the best fallback.
-    backdropPath: poster,
-    releaseDate: year,
-    voteAverage: meta.rating || "",
-    runtime: runtimeMinutes,
-    quality: meta.quality || "",
-    country: meta.country || "Indonesia",
-    overview: meta.description || "",
-    director: meta.director || "",
-    genres: (meta.genre || "")
-      .split(",")
-      .map((g: string) => ({ id: g.trim().toLowerCase().replace(/\s+/g, "-"), name: g.trim() }))
-      .filter((g) => g.name),
-    cast,
-    contentType: isSeries ? "tv" : "movie",
-    isSeries,
-    numberOfSeasons: isSeries ? 1 : 0,
-  };
-}
 
 // Merge TMDB data into base payload
 function applyTmdbEnrichment(payload: DetailPayload, tmdb: TmdbEnriched): DetailPayload {
@@ -490,8 +277,7 @@ function applyTmdbEnrichment(payload: DetailPayload, tmdb: TmdbEnriched): Detail
 }
 
 // Build a detail payload from the local catalog. Used as a fallback when the
-// live IDLIX detail API fails (e.g. the host IP is rate-limited or blocked),
-// so an IDLIX title never gets silently re-routed to NgeFilm.
+// live IDLIX detail API fails (e.g. the host IP is rate-limited or blocked).
 function catalogItemToMovieDetail(item: CatalogItem): MovieDetail {
   return {
     id: String(item.id || item.slug),
@@ -523,44 +309,14 @@ function catalogItemToMovieDetail(item: CatalogItem): MovieDetail {
   };
 }
 
-async function ngefilmDetailPayload(slug: string): Promise<DetailPayload | null> {
-  // Try movie URL, then TV URL.
-  let detail = await ngefilmDetail(`${NGEFILM_BASE}/${slug}/`).catch(() => null);
-  let pageUrl = `${NGEFILM_BASE}/${slug}/`;
-
-  if (!detail?.metadata?.title) {
-    detail = await ngefilmDetail(`${NGEFILM_BASE}/tv/${slug}/`).catch(() => null);
-    pageUrl = `${NGEFILM_BASE}/tv/${slug}/`;
-  }
-
-  if (!detail?.metadata?.title) return null;
-
-  const movie = ngefilmMetaToMovieDetail(detail.metadata, slug);
-  const isTv = movie.isSeries || detail.episodes.length > 1;
-  movie.contentType = isTv ? "tv" : "movie";
-  movie.isSeries = isTv;
-
-  return {
-    movie,
-    videos: [],
-    languages: [],
-    certification: "",
-    _source: "ngefilm",
-    _pageUrl: pageUrl,
-    _episodes: detail.episodes,
-  };
-}
-
 export async function catalogDetail(slug: string): Promise<DetailPayload> {
   let payload: DetailPayload | null = null;
 
-  // IDLIX titles already present in the local catalog can be served instantly.
+  // Titles already present in the local catalog can be served instantly.
   // The live detail API is often unreachable/rate-limited from some hosts, and
   // waiting for it used to add ~40s before falling back to this same data.
   // Warm the live cache in the background instead of blocking the response.
-  const localItem = loadCatalog().items.find(
-    (it) => it.slug === slug && it.source !== "ngefilm"
-  );
+  const localItem = loadCatalog().items.find((it) => it.slug === slug);
 
   if (localItem) {
     payload = {
@@ -572,26 +328,19 @@ export async function catalogDetail(slug: string): Promise<DetailPayload> {
     };
     void getIdlixDetailInfo(slug).catch(() => {});
   } else {
-    // NgeFilm pages resolve in ~1s while the IDLIX API can take much longer to
-    // time out, so try NgeFilm first for slugs that aren't in the local
-    // catalog. IDLIX is still used when NgeFilm has no matching page.
-    payload = await ngefilmDetailPayload(slug);
-
-    if (!payload) {
-      try {
-        const info = await getIdlixDetailInfo(slug);
-        payload = {
-          movie: info.movie,
-          videos: [],
-          languages: [],
-          certification: "",
-          _source: "idlix",
-        };
-      } catch (err) {
-        console.log(
-          `[CATALOG-DETAIL] IDLIX detail failed for "${slug}" (${(err as Error).message})`
-        );
-      }
+    try {
+      const info = await getIdlixDetailInfo(slug);
+      payload = {
+        movie: info.movie,
+        videos: [],
+        languages: [],
+        certification: "",
+        _source: "idlix",
+      };
+    } catch (err) {
+      console.log(
+        `[CATALOG-DETAIL] IDLIX detail failed for "${slug}" (${(err as Error).message})`
+      );
     }
   }
 
@@ -619,7 +368,7 @@ export async function catalogDetail(slug: string): Promise<DetailPayload> {
       let title = payload.movie.title;
       let year = payload.movie.releaseDate?.slice(0, 4);
 
-      // Strip trailing "(YYYY)" from NgeFilm titles and extract year
+      // Strip trailing "(YYYY)" from imported titles and extract year
       const yearMatch = title.match(/\((\d{4})\)\s*$/);
       if (yearMatch) {
         title = title.replace(/\s*\(\d{4}\)\s*$/, "").trim();

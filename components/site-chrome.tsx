@@ -14,10 +14,10 @@ export function SiteChrome({
   const pathname = usePathname();
   return (
     <>
-      <div className="hidden lg:block">
+      <div className="sticky top-0 z-50 hidden lg:block">
         <DesktopHeader overlay={overlay} />
       </div>
-      <div className="lg:hidden">
+      <div className="sticky top-0 z-50 lg:hidden">
         <MobileHeader overlay={overlay} />
       </div>
       <main className="pb-24 lg:pb-0">{children}</main>

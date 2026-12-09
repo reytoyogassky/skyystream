@@ -8,7 +8,7 @@ interface WatchEntry {
   title: string;
   posterPath: string;
   isSeries?: boolean;
-  source?: "idlix" | "ngefilm";
+  source?: "idlix";
   addedAt: number;
 }
 
@@ -48,8 +48,10 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    setList(read<WatchEntry>(KEY_LIST));
-    setHistory(read<HistoryEntry>(KEY_HISTORY));
+    // Drop legacy NgeFilm entries — that source no longer exists.
+    const current = (e: unknown) => (e as { source?: string }).source !== "ngefilm";
+    setList(read<WatchEntry>(KEY_LIST).filter(current));
+    setHistory(read<HistoryEntry>(KEY_HISTORY).filter(current));
     setReady(true);
   }, []);
 

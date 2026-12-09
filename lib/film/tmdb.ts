@@ -267,7 +267,7 @@ export async function getTmdbEnriched(
 }
 
 // ---------------------------------------------------------------------------
-// Convenience: enrich by title search (for NgeFilm items with no TMDB ID)
+// Convenience: enrich by title search (items without a TMDB ID)
 // ---------------------------------------------------------------------------
 
 export async function enrichByTitle(

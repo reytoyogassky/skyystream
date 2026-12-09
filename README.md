@@ -1,6 +1,6 @@
 # SkyyStream
 
-SkyyStream adalah aplikasi streaming all-in-one berbasis **Next.js**: film & series (katalog IDLIX + NgeFilm, diperkaya metadata TMDB) dan **TV Live** (playlist M3U + gateway, termasuk channel DASH/ClearKey). Player film/series memakai **HLS/MP4** dengan kontrol kustom, sedangkan TV Live memakai **Shaka Player** (HLS & DASH) dengan proxy token.
+SkyyStream adalah aplikasi streaming all-in-one berbasis **Next.js**: film & series (katalog IDLIX, diperkaya metadata TMDB) dan **TV Live** (playlist M3U + gateway, termasuk channel DASH/ClearKey). Player film/series memakai **HLS/MP4** dengan kontrol kustom, sedangkan TV Live memakai **Shaka Player** (HLS & DASH) dengan proxy token.
 
 > Proyek ini hanya untuk pembelajaran. Konten dan sumber stream sepenuhnya milik penyedia masing-masing.
 
@@ -59,7 +59,7 @@ Browser
   ├── Halaman (app/**/page.tsx)
   │      └── komponen (components/**)
   │
-  ├── /api/catalog/*     → lib/film/catalog.ts → IDLIX / NgeFilm / TMDB / catalog.json
+  ├── /api/catalog/*     → lib/film/catalog.ts → IDLIX / TMDB / catalog.json
   ├── /api/stream/[slug] → lib/film/idlix.ts    → login IDLIX → play-info → claim → redeem
   ├── /api/subtitle      → proxy + normalisasi VTT/SRT
   │
@@ -96,7 +96,7 @@ app/
 
 components/
 ├── player/video-player.tsx   # Player film/series (HLS/MP4 + kontrol)
-├── live/live-player.tsx      # Player TV Live (Shaka, fallback server)
+├── tv/                       # Shell & player TV Live (port RereTV)
 ├── nav/                      # Header desktop & shell mobile
 ├── media-card.tsx            # Kartu poster
 └── site-chrome.tsx           # Kerangka halaman
@@ -104,8 +104,7 @@ components/
 lib/
 ├── film/
 │   ├── idlix.ts              # Login, detail, play-info/claim/redeem, cache stream
-│   ├── catalog.ts            # Agregasi katalog (IDLIX + NgeFilm + TMDB)
-│   ├── ngefilm.ts            # Sumber film Indonesia
+│   ├── catalog.ts            # Agregasi katalog (IDLIX + TMDB)
 │   ├── tmdb.ts               # Metadata TMDB
 │   └── media.ts              # Helper URL gambar/poster
 ├── live/
@@ -121,7 +120,7 @@ lib/
     └── types.ts              # Tipe response
 
 scripts/
-├── scrape-catalog.js         # Scraper katalog (IDLIX + NgeFilm + TMDB)
+├── scrape-catalog.js         # Scraper katalog (IDLIX + TMDB)
 ├── cron-scrape.js            # Jalankan scrape tiap 6 jam
 └── idlix_play.py             # (Legacy) solver Turnstile — tidak dipakai alur utama
 
@@ -204,7 +203,7 @@ PROXY_SECRET=ganti-dengan-string-acak-panjang
 
 ## Alur Film & Series
 
-1. **Katalog** — `lib/film/catalog.ts` menggabungkan data IDLIX, NgeFilm, dan metadata TMDB. Daftar utama diambil dari `public/idlix-data/catalog.json`; detail/episode bisa live dari IDLIX.
+1. **Katalog** — `lib/film/catalog.ts` menggabungkan data IDLIX dan metadata TMDB. Daftar utama diambil dari `public/idlix-data/catalog.json`; detail/episode bisa live dari IDLIX.
 2. **Halaman tonton** — `/tonton/[slug]` memanggil `/api/stream/[slug]`.
 3. **Resolusi stream** (`lib/film/idlix.ts`):
    - `ensureIdlixSession()` login ke `/api/auth/login` (atau refresh sesi tersimpan) memakai cookie jar di temp.
@@ -299,8 +298,6 @@ node scripts/scrape-catalog.js --fresh
 # pratinjau tanpa menulis
 node scripts/scrape-catalog.js --dry-run
 
-# hanya refresh entri NgeFilm
-node scripts/scrape-catalog.js --ngefilm-only
 ```
 
 Scraper membutuhkan `curl` dan (opsional) `TMDB_API_TOKEN`/`TMDB_API_KEY` untuk poster/backdrop. Jalankan berkala otomatis:
@@ -341,7 +338,7 @@ Checklist produksi:
 |---|---|
 | `403 login_required` | `IDLIX_EMAIL`/`IDLIX_PASSWORD` salah/kosong, atau sesi gagal. Periksa `.env.local`, lalu restart dev server. |
 | `409 AUTH_DEVICE_LIMIT_REACHED` (saat tes manual) | Slot sesi penuh. Login aplikasi sudah memakai `replaceExistingSessions`, atau logout perangkat lain. |
-| `502 stream_failed` / `movie not found` | Slug bukan milik IDLIX (mis. slug NgeFilm) atau judul belum tersedia. Coba slug IDLIX lain. |
+| `502 stream_failed` / `movie not found` | Slug bukan milik IDLIX atau judul belum tersedia. Coba slug IDLIX lain. |
 | Subtitle tidak muncul | URL subtitle diblokir/format aneh. Cek `/api/subtitle?url=...` langsung. |
 | TV Live hitam / error DRM | Channel butuh ClearKey/gateway. Pastikan `FAAETV_GATEWAY_*` dan `PROXY_SECRET` benar. |
 | Proxy TV 401/403 | Token kedaluwarsa atau `PROXY_SECRET` berubah. Muat ulang channel. |
